@@ -1,0 +1,4 @@
+method,training_cases,transitions,states,sweeps,final_max_change,policy_matches
+wait_line_rl,96,524,13,160,1.5511304926718594e-05,True
+wait_rl,192,684,16,141,9.825905195270934e-06,True
+envelope_rl,192,699,18,160,0.00024691739823978764,True
