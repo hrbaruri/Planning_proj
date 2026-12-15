@@ -1,0 +1,22 @@
+{
+  "cases": 512,
+  "durations_s": [
+    1,
+    3,
+    5,
+    7,
+    9,
+    11
+  ],
+  "methods": [
+    "forecast_2d",
+    "wait_2d",
+    "both_2d",
+    "envelope_2d",
+    "approach_2d"
+  ],
+  "controller_runs": 15360,
+  "exact_original_run_matches": 1480,
+  "samples_per_interval": 503,
+  "max_absolute_gap_discrepancy_m": 0.0011474103585653594
+}
