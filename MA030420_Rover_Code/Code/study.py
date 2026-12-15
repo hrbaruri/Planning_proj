@@ -76,7 +76,8 @@ def state_for_learning(graph, node, view, kind):
             int(x > HOLD_X), int(abs(center[1] - y) < 1.60))
 
 
-def rollout(ep, graph, views, actual, design, confidence, policy=None, explore=False, log=True):
+def rollout(ep, graph, views, actual, design, confidence, policy=None, explore=False, log=True,
+            *, main_footprints=None):
     rng = np.random.default_rng(np.random.SeedSequence([ep.seed, 5227, int(ep.motion == "stops")]))
     node = graph.initial
     actions, states, requests, transitions = [], [node], [0, 0, 0], []
@@ -107,9 +108,10 @@ def rollout(ep, graph, views, actual, design, confidence, policy=None, explore=F
                 released = False
             elif graph.speed[node] == 0. and x >= HOLD_X - GRID - 1e-8:
                 released = True
+        override_geometry = {} if main_footprints is None else {"main_footprint": main_footprints[step]}
         decision, emergency, overruled = graph.plan(
             node, view, check_both, design.envelope, design.margin,
-            must_hold, action, design.restart, not released)
+            must_hold, action, design.restart, not released, **override_geometry)
         next_node = int(graph.destinations[node, decision])
         if next_node < 0:
             raise RuntimeError(f"No physical fallback from state {graph.q[node]}")

@@ -13,6 +13,7 @@ FORWARD, STOP, LEFT, RIGHT = range(4)
 HEADINGS = np.array([[1, 0], [0, 1], [-1, 0], [0, -1]])
 INF = 1e5
 ACTION_COST = np.array([1., 1.025, 1.035, 1.035])
+BOX_CORNERS = np.array([[-1., -1.], [1., -1.], [1., 1.], [-1., 1.]])
 
 
 @dataclass
@@ -38,10 +39,14 @@ def clearances(lo, hi, blocks):
     return np.hypot(np.maximum(lower, 0.), np.maximum(upper, 0.)).min(axis=-1) - RADIUS
 
 
-def enclosure(view, scale, restart=True):
+def primary_forecasts(view, restart=True):
+    return [m for m in (view.likely, view.stopping, view.resume if restart else None) if m is not None]
+
+
+def enclosure(view, scale, restart=True, *, axes=None):
     """Cover positions between the motion forecasts in a common heading frame."""
-    candidates = [m for m in (view.likely, view.stopping, view.resume if restart else None) if m is not None]
-    axes = view.likely.axes
+    candidates = primary_forecasts(view, restart)
+    axes = view.likely.axes if axes is None else axes
     projections, extents = [], []
     for item in candidates:
         projections.append(item.center @ axes.T)
@@ -53,8 +58,25 @@ def enclosure(view, scale, restart=True):
     return ((low + high) / 2.) @ axes, axes, (high - low) / 2., view.likely.kind == "tractor"
 
 
-def fits(points, center, axes, halves, shape):
+def fits_tractor_ellipse(delta, axes, halves, ellipse_map):
+    """Check a unit disc against the tractor box transformed to ellipse coordinates."""
+    outside = (np.abs(delta @ axes.T) >= halves).any(axis=-1)
+    vertices = (halves[:, None, :] * BOX_CORNERS) @ axes @ ellipse_map
+    scaled = delta @ ellipse_map
+    for i in range(len(BOX_CORNERS)):
+        first = vertices[:, i]
+        edge = vertices[:, (i + 1) % len(BOX_CORNERS)] - first
+        offset = scaled - first
+        fraction = np.clip((offset * edge).sum(axis=-1) / (edge**2).sum(axis=-1), 0., 1.)
+        residual = offset - fraction[..., None] * edge
+        outside &= (residual**2).sum(axis=-1) >= 1.
+    return outside.all(axis=1)
+
+
+def fits(points, center, axes, halves, shape, ellipse_map=None):
     delta = points - center
+    if shape == "tractor_ellipse":
+        return fits_tractor_ellipse(delta, axes, halves, ellipse_map)
     along = delta[..., 0] * axes[0, 0] + delta[..., 1] * axes[0, 1]
     across = delta[..., 0] * axes[1, 0] + delta[..., 1] * axes[1, 1]
     if shape == "tractor":
@@ -150,30 +172,37 @@ class Lattice:
         self.layers[start] = result
         return result
 
-    def plan(self, node, view, hypotheses, envelope, scale, must_hold, request, restart=True, approach=False):
+    def plan(self, node, view, hypotheses, envelope, scale, must_hold, request,
+             restart=True, approach=False, *, main_footprint=None):
         layers, end = self.local_graph(node)
         future = self.distance[end].copy()
-        use_envelope = hypotheses and envelope and (view.stopping is not None or (restart and view.resume is not None))
-        observations = [view.secondary] if use_envelope else [view.secondary, view.likely]
-        if hypotheses and not envelope and view.stopping is not None:
-            observations.append(view.stopping)
-        if hypotheses and not envelope and restart and view.resume is not None:
-            observations.append(view.resume)
+        use_envelope = (main_footprint is None and hypotheses and envelope
+                        and (view.stopping is not None or (restart and view.resume is not None)))
+        observations = [view.secondary]
+        if main_footprint is None and not use_envelope:
+            observations.append(view.likely)
+            if hypotheses and not envelope and view.stopping is not None:
+                observations.append(view.stopping)
+            if hypotheses and not envelope and restart and view.resume is not None:
+                observations.append(view.resume)
         footprints = [(item.center, item.axes, item.half_lengths(scale, CLEARANCE + .035), item.kind)
                       for item in observations]
         if use_envelope:
             center, axes, half, tractor = enclosure(view, scale, restart)
             footprints.append((center, axes, half, "tractor" if tractor else "box"))
+        if main_footprint is not None:
+            footprints.append(main_footprint)
         for k in range(HORIZON, -1, -1):
             n, goals, layer = layers[k]
             valid = np.ones(len(layer.parent), dtype=bool)
             if must_hold:
                 valid &= ~layer.crosses_hold_line
-            for center, axes, halves, kind in footprints:
+            for center, axes, halves, kind, *ellipse_map in footprints:
                 ids = np.flatnonzero(valid)
                 if len(ids) == 0:
                     break
-                valid[ids] &= fits(layer.points[ids], center[k], axes, halves[k], kind)
+                valid[ids] &= fits(layer.points[ids], center[k], axes, halves[k], kind,
+                                   *(matrix[k] for matrix in ellipse_map))
             cost = np.where(valid, future[layer.child] + ACTION_COST[layer.action], INF)
             if k == 0:
                 # Before release, the next state must admit one full brake

@@ -1,0 +1,5 @@
+method,target_coverage,empirical_coverage,mean_region_area_m2,collision_rate,mean_capped_s,success_rate,timeout_rate,n_offline_records,n_offline_blocks,n_planner_trials,n_planner_blocks,planner_status
+baseline_cv,,0.0576526402640264,0.5622244024647179,0.25390625,28.068359375,0.74609375,0.0,9696,128,512,32,complete
+baseline_enclosure,,0.39707095709570955,6.094210308039032,0.001953125,27.51171875,0.998046875,0.0,9696,128,512,32,complete
+cp_single,0.9,0.9178011551155115,96.1294353635101,0.0,31.69921875,1.0,0.0,9696,128,512,32,complete
+cp_enclosure,0.9,0.9069719471947195,36.511197836035954,0.0,32.03515625,1.0,0.0,9696,128,512,32,complete
